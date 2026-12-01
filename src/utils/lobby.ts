@@ -18,7 +18,7 @@ const NICKNAMES = [
 ]
 
 export const MIN_MULTI_TAB_COUNT = 2
-export const MAX_MULTI_TAB_COUNT = 12
+export const MAX_MULTI_TAB_COUNT = 24
 export const DEFAULT_MULTI_TAB_COUNT = 2
 
 export function clampMultiTabCount(val: unknown): number {
@@ -395,6 +395,9 @@ export type WindowGridRect = {
  * - N=5..6: 2行 × 3列
  * - N=7..9: 3行 × 3列
  * - N=10..12: 3行 × 4列
+ * - N=13..16: 4行 × 4列
+ * - N=17..20: 4行 × 5列
+ * - N=21..24: 5行 × 5列（或按 cols = ceil(sqrt(N)), rows = ceil(N / cols) 均匀排布）
  */
 export function computeChromeGridRects(count: number): WindowGridRect[] {
   const total = clampMultiTabCount(count)

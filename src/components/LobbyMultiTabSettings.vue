@@ -10,7 +10,7 @@ const emit = defineEmits<{
   'update:count': [val: number]
 }>()
 
-const presets = [2, 3, 4, 6, 9]
+const presets = [2, 4, 6, 9, 12, 16, 24]
 
 const gridLayoutHint = computed(() => {
   const n = clampMultiTabCount(props.count)

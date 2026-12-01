@@ -19,7 +19,7 @@ export interface LobbyConfig {
   path: string
   uuid: string
   nickname: string
-  /** 多标签打开时的标签数量（2 ~ 12，默认 2） */
+  /** 多标签打开时的标签数量（2 ~ 24，默认 2） */
   multiTabCount?: number
   /** 多标签打开时的多账号列表（仅持久化于本机 localStorage，每个账号 uuid 与 nickname 均不重复） */
   accounts?: LobbyUserAccount[]
