@@ -2,9 +2,9 @@
 import { computed, ref } from 'vue'
 import { Back, FullScreen, RefreshRight, TopRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import type { JumpStore } from '../composables/useJumpStore'
+import type { JumpStore, MultiGridPane } from '../composables/useJumpStore'
 import { buildPreviewTabUrl } from '../composables/useJumpStore'
-import { computeChromeGridRects } from '../utils/lobby'
+import { computeChromeGridRects, computeGridRowCounts } from '../utils/lobby'
 
 const props = defineProps<{
   store: JumpStore
@@ -14,20 +14,33 @@ const panes = computed(() => props.store.multiGridPanes.value)
 const maximizedIndex = ref<number | null>(null)
 const reloadSeeds = ref<Record<number, number>>({})
 
-const gridStyle = computed(() => {
-  const n = panes.value.length
-  if (maximizedIndex.value !== null || n <= 1) {
-    return {
-      gridTemplateColumns: 'repeat(1, minmax(0, 1fr))',
-      gridTemplateRows: 'repeat(1, minmax(0, 1fr))',
+type IndexedPane = {
+  pane: MultiGridPane
+  idx: number
+}
+
+/**
+ * 按行分组渲染：每一行内部横向等宽填满 100%，多行纵向等高填满 100%
+ * 如 24 开为 4 行 × 6 列，任意数量（2 ~ 24）均完全填满整个视口无空缺
+ */
+const paneRows = computed<IndexedPane[][]>(() => {
+  const list = panes.value
+  if (list.length === 0) return []
+  if (maximizedIndex.value !== null && list[maximizedIndex.value]) {
+    return [[{ pane: list[maximizedIndex.value]!, idx: maximizedIndex.value }]]
+  }
+  const counts = computeGridRowCounts(list.length)
+  const rows: IndexedPane[][] = []
+  let cursor = 0
+  for (const rowLen of counts) {
+    const row: IndexedPane[] = []
+    for (let i = 0; i < rowLen && cursor < list.length; i += 1) {
+      row.push({ pane: list[cursor]!, idx: cursor })
+      cursor += 1
     }
+    if (row.length > 0) rows.push(row)
   }
-  const cols = n === 2 ? 2 : n === 3 ? 3 : Math.ceil(Math.sqrt(n))
-  const rows = Math.ceil(n / cols)
-  return {
-    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-  }
+  return rows
 })
 
 function toggleMaximize(index: number) {
@@ -115,56 +128,61 @@ function popOutAllWindows() {
       </div>
     </header>
 
-    <!-- 按数量均匀排列的多账号游戏网格 -->
-    <div class="grid min-h-0 flex-1 gap-1 bg-slate-900 p-1" :style="gridStyle">
+    <!-- 按数量均匀排列的多账号游戏网格（每行等宽、多行等高，100% 填满视口无留白） -->
+    <div class="flex min-h-0 flex-1 flex-col gap-1 bg-slate-900 p-1">
       <div
-        v-for="(pane, idx) in panes"
-        v-show="maximizedIndex === null || maximizedIndex === idx"
-        :key="`${pane.uuid}-${reloadSeeds[idx] ?? 0}`"
-        class="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded border border-slate-700 bg-black"
+        v-for="(row, rowIdx) in paneRows"
+        :key="rowIdx"
+        class="flex min-h-0 flex-1 gap-1"
       >
-        <div class="flex h-7 shrink-0 items-center justify-between bg-slate-900/95 px-2 text-[11px] text-slate-300">
-          <div class="flex min-w-0 items-center gap-1.5 truncate">
-            <span class="rounded bg-sky-600/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              #{{ idx + 1 }}
-            </span>
-            <span class="truncate font-medium text-white">{{ pane.nickname }}</span>
-            <span class="truncate text-slate-400">({{ pane.uuid }})</span>
+        <div
+          v-for="{ pane, idx } in row"
+          :key="`${pane.uuid}-${reloadSeeds[idx] ?? 0}`"
+          class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded border border-slate-700 bg-black"
+        >
+          <div class="flex h-6 shrink-0 items-center justify-between bg-slate-900/95 px-1.5 text-[11px] text-slate-300">
+            <div class="flex min-w-0 items-center gap-1 truncate">
+              <span class="rounded bg-sky-600/80 px-1 py-0.5 text-[10px] font-semibold leading-none text-white">
+                #{{ idx + 1 }}
+              </span>
+              <span class="truncate font-medium text-white">{{ pane.nickname }}</span>
+              <span class="truncate text-slate-400">({{ pane.uuid }})</span>
+            </div>
+            <div class="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                title="刷新该账号画面"
+                @click="reloadPane(idx)"
+              >
+                <el-icon><RefreshRight /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                :title="maximizedIndex === idx ? '还原网格' : '放大此窗口'"
+                @click="toggleMaximize(idx)"
+              >
+                <el-icon><FullScreen /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                title="在独立标签页中打开"
+                @click="openSingleWindow(pane.url)"
+              >
+                <el-icon><TopRight /></el-icon>
+              </button>
+            </div>
           </div>
-          <div class="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="刷新该账号画面"
-              @click="reloadPane(idx)"
-            >
-              <el-icon><RefreshRight /></el-icon>
-            </button>
-            <button
-              type="button"
-              class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              :title="maximizedIndex === idx ? '还原网格' : '放大此窗口'"
-              @click="toggleMaximize(idx)"
-            >
-              <el-icon><FullScreen /></el-icon>
-            </button>
-            <button
-              type="button"
-              class="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              title="在独立标签页中打开"
-              @click="openSingleWindow(pane.url)"
-            >
-              <el-icon><TopRight /></el-icon>
-            </button>
-          </div>
+          <iframe
+            :src="pane.url"
+            :title="`lobby-account-${idx + 1}`"
+            class="min-h-0 flex-1 border-0 bg-black"
+            allow="autoplay; fullscreen; screen-orientation; clipboard-read; clipboard-write; gyroscope; accelerometer; gamepad; microphone; camera; web-share"
+            allowfullscreen
+          />
         </div>
-        <iframe
-          :src="pane.url"
-          :title="`lobby-account-${idx + 1}`"
-          class="min-h-0 flex-1 border-0 bg-black"
-          allow="autoplay; fullscreen; screen-orientation; clipboard-read; clipboard-write; gyroscope; accelerometer; gamepad; microphone; camera; web-share"
-          allowfullscreen
-        />
       </div>
     </div>
   </section>

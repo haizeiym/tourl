@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MAX_MULTI_TAB_COUNT, MIN_MULTI_TAB_COUNT, clampMultiTabCount } from '../utils/lobby'
+import {
+  MAX_MULTI_TAB_COUNT,
+  MIN_MULTI_TAB_COUNT,
+  clampMultiTabCount,
+  computeGridShape,
+} from '../utils/lobby'
 
 const props = defineProps<{
   count: number
@@ -17,9 +22,8 @@ const gridLayoutHint = computed(() => {
   if (n === 2) return '1行 × 2列（左右对半分屏）'
   if (n === 3) return '1行 × 3列（左中右三等分）'
   if (n === 4) return '2行 × 2列（田字格四等分）'
-  const cols = Math.ceil(Math.sqrt(n))
-  const rows = Math.ceil(n / cols)
-  return `${rows}行 × ${cols}列（Chrome/Edge 均匀网格）`
+  const { rows, cols } = computeGridShape(n)
+  return `${rows}行 × ${cols}列（满屏均匀排列）`
 })
 
 function onCountChange(val: number | undefined | null) {

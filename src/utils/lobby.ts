@@ -387,17 +387,58 @@ export type WindowGridRect = {
   height: number
 }
 
+export type GridShape = {
+  rows: number
+  cols: number
+}
+
 /**
- * 针对 Chrome / Edge 计算 N 个独立窗口在屏幕可用工作区上的均匀网格排列坐标
- * - N=2: 1行 × 2列（左右对半分屏）
- * - N=3: 1行 × 3列（左中右三等分）
- * - N=4: 2行 × 2列（田字格四等分）
- * - N=5..6: 2行 × 3列
- * - N=7..9: 3行 × 3列
- * - N=10..12: 3行 × 4列
- * - N=13..16: 4行 × 4列
- * - N=17..20: 4行 × 5列
- * - N=21..24: 5行 × 5列（或按 cols = ceil(sqrt(N)), rows = ceil(N / cols) 均匀排布）
+ * 计算最优满屏网格行列数：
+ * - 优先精确整除因子（rows * cols === total，cols >= rows 且 cols / rows <= 2.5），避免留空位：
+ *   2→1×2, 3→1×3, 4→2×2, 6→2×3, 8→2×4, 9→3×3, 10→2×5, 12→3×4, 15→3×5, 16→4×4, 18→3×6, 20→4×5, 24→4×6
+ * - 非精确因子（如 5/7/11/13/17/19/23）采用最紧凑网格，并由行内等宽拉伸填满整屏
+ */
+export function computeGridShape(count: number): GridShape {
+  const total = Math.max(1, Math.round(count))
+  if (total === 1) return { rows: 1, cols: 1 }
+  if (total === 2) return { rows: 1, cols: 2 }
+  if (total === 3) return { rows: 1, cols: 3 }
+
+  let best: GridShape | null = null
+  const maxR = Math.floor(Math.sqrt(total))
+  for (let r = maxR; r >= 2; r -= 1) {
+    if (total % r === 0) {
+      const c = total / r
+      if (c / r <= 2.5) {
+        best = { rows: r, cols: c }
+        break
+      }
+    }
+  }
+  if (best) return best
+
+  const cols = Math.ceil(Math.sqrt(total))
+  const rows = Math.ceil(total / cols)
+  return { rows, cols }
+}
+
+/**
+ * 将 total 个窗口分配到每一行，确保每一行都横向填满 100% 布局（如 24 → [6,6,6,6]）
+ */
+export function computeGridRowCounts(count: number): number[] {
+  const total = Math.max(1, Math.round(count))
+  const { rows, cols } = computeGridShape(total)
+  if (rows * cols === total) {
+    return Array.from({ length: rows }, () => cols)
+  }
+  const base = Math.floor(total / rows)
+  const extra = total % rows
+  return Array.from({ length: rows }, (_, idx) => (idx < extra ? base + 1 : base))
+}
+
+/**
+ * 针对 Chrome / Edge 计算 N 个独立窗口在屏幕可用工作区上的满屏均匀网格坐标
+ * 使用精确边界差值，保证 24 个标签（4行 × 6列）及任意数量均 100% 填满屏幕工作区、无留白无溢出
  */
 export function computeChromeGridRects(count: number): WindowGridRect[] {
   const total = clampMultiTabCount(count)
@@ -409,35 +450,24 @@ export function computeChromeGridRects(count: number): WindowGridRect[] {
   const availWidth = Math.max(800, scr?.availWidth || scr?.width || 1440)
   const availHeight = Math.max(600, scr?.availHeight || scr?.height || 900)
 
-  let cols = 2
-  let rows = 1
-  if (total <= 1) {
-    cols = 1
-    rows = 1
-  } else if (total === 2) {
-    cols = 2
-    rows = 1
-  } else if (total === 3) {
-    cols = 3
-    rows = 1
-  } else {
-    cols = Math.ceil(Math.sqrt(total))
-    rows = Math.ceil(total / cols)
-  }
-
-  const cellW = Math.max(220, Math.floor(availWidth / cols))
-  const cellH = Math.max(220, Math.floor(availHeight / rows))
-
+  const rowCounts = computeGridRowCounts(total)
+  const rows = rowCounts.length
   const rects: WindowGridRect[] = []
-  for (let i = 0; i < total; i += 1) {
-    const r = Math.floor(i / cols)
-    const c = i % cols
-    rects.push({
-      left: Math.round(availLeft + c * cellW),
-      top: Math.round(availTop + r * cellH),
-      width: cellW,
-      height: cellH,
-    })
+
+  for (let r = 0; r < rows; r += 1) {
+    const y0 = Math.round(availTop + (r * availHeight) / rows)
+    const y1 = Math.round(availTop + ((r + 1) * availHeight) / rows)
+    const rowCols = rowCounts[r]!
+    for (let c = 0; c < rowCols; c += 1) {
+      const x0 = Math.round(availLeft + (c * availWidth) / rowCols)
+      const x1 = Math.round(availLeft + ((c + 1) * availWidth) / rowCols)
+      rects.push({
+        left: x0,
+        top: y0,
+        width: Math.max(120, x1 - x0),
+        height: Math.max(120, y1 - y0),
+      })
+    }
   }
   return rects
 }
